@@ -43,7 +43,7 @@ function preload() {
 }
 
 function setup() {
-  createCanvas(windowWidth, windowHeight);
+  createCanvas(window.innerWidth, window.innerHeight);
   textFont('Arial');
   layout(0);
 }
@@ -67,6 +67,10 @@ function layout(scrollRatio) {
 }
 
 function draw() {
+  // Follow the window size at all times, also where no resize event arrives (some phones, embedded frames)
+  let w = window.innerWidth, h = window.innerHeight;
+  if (w > 0 && h > 0 && (w !== width || h !== height)) windowResized();
+
   background(255);
 
   // Momentum after a swipe
@@ -201,7 +205,7 @@ function wrapLine(txt, maxWidth) {
 
 function windowResized() {
   let ratio = maxScroll() > 0 ? scrollY / maxScroll() : 0;
-  resizeCanvas(windowWidth, windowHeight);
+  resizeCanvas(window.innerWidth, window.innerHeight);
   layout(ratio);
 }
 
