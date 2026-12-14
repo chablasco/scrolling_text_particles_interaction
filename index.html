@@ -2,7 +2,8 @@
 <html lang="sv">
 <head>
   <meta charset="UTF-8">
-  <title>CB Notes on Fragility</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CB Scrolling Text Particles Interaction</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
   <style>
     html, body {
@@ -11,6 +12,8 @@
       overflow: hidden;
       height: 100%;
       background: white;
+      overscroll-behavior: none;
+      touch-action: none;
     }
     canvas {
       display: block;
@@ -27,6 +30,13 @@ let scrollY = 0;
 let scrollSpeed = 20;
 let columnWidth = 800;
 let columnX;
+let topY = 48;
+let contentHeight = 0;
+
+// Touch scrolling (mobile)
+let touchLastY = null;
+let touchVel = 0;
+let touchMode = false;
 
 function preload() {
   fileLines = loadStrings("assets/essay.txt");
@@ -35,13 +45,36 @@ function preload() {
 function setup() {
   createCanvas(windowWidth, windowHeight);
   textFont('Arial');
-  textSize(fontSize);
+  layout(0);
+}
+
+// Recalculates font size, column width and position from the current window size,
+// so the text block is always centred, also after entering fullscreen or rotating a phone.
+function layout(scrollRatio) {
+  fontSize = constrain(width * 0.045, 16, 32);
+  lineSpacing = round(fontSize * 1.5);
+  let margin = width < 700 ? 20 : 40;
+  columnWidth = min(800, width - 2 * margin);
   columnX = (width - columnWidth) / 2;
-  createParticlesJustified(fileLines);
+  textSize(fontSize);
+
+  createParticlesJustified(fileLines, 0);
+  // Centre the block vertically when it is shorter than the screen
+  topY = max(lineSpacing, (height - contentHeight) / 2 + fontSize * 0.8);
+  createParticlesJustified(fileLines, topY);
+
+  scrollY = constrain(scrollRatio * maxScroll(), 0, maxScroll());
 }
 
 function draw() {
   background(255);
+
+  // Momentum after a swipe
+  if (touchLastY === null && abs(touchVel) > 0.1) {
+    scrollY = constrain(scrollY + touchVel, 0, maxScroll());
+    touchVel *= 0.94;
+  }
+
   push();
   translate(0, -scrollY);
   for (let p of particles) {
@@ -54,6 +87,38 @@ function draw() {
 function mouseWheel(event) {
   scrollY += event.delta > 0 ? scrollSpeed : -scrollSpeed;
   scrollY = constrain(scrollY, 0, maxScroll());
+  return false;
+}
+
+function keyPressed() {
+  if (keyCode === DOWN_ARROW) scrollY += lineSpacing;
+  else if (keyCode === UP_ARROW) scrollY -= lineSpacing;
+  else if (key === ' ') scrollY += height * 0.8;
+  else return;
+  scrollY = constrain(scrollY, 0, maxScroll());
+  return false;
+}
+
+function touchStarted() {
+  touchMode = true;
+  if (touches.length) touchLastY = touches[0].y;
+  touchVel = 0;
+  return false;
+}
+
+function touchMoved() {
+  if (touches.length && touchLastY !== null) {
+    let dy = touchLastY - touches[0].y;
+    scrollY = constrain(scrollY + dy, 0, maxScroll());
+    touchVel = dy;
+    touchLastY = touches[0].y;
+  }
+  return false;
+}
+
+function touchEnded() {
+  touchLastY = null;
+  return false;
 }
 
 function maxScroll() {
@@ -65,9 +130,10 @@ function maxScroll() {
   return max(0, lastY + lineSpacing - height);
 }
 
-function createParticlesJustified(lines) {
+function createParticlesJustified(lines, startY) {
   particles = [];
-  let y = lineSpacing;
+  let y = startY;
+  let firstY = null;
 
   for (let originalLine of lines) {
     if (originalLine.trim() === "") {
@@ -104,9 +170,11 @@ function createParticlesJustified(lines) {
           x += extraSpace;
         }
       }
+      if (firstY === null) firstY = y;
       y += lineSpacing;
     }
   }
+  contentHeight = firstY === null ? 0 : (y - lineSpacing) - firstY + fontSize;
 }
 
 function wrapLine(txt, maxWidth) {
@@ -116,7 +184,7 @@ function wrapLine(txt, maxWidth) {
 
   for (let word of words) {
     let testLine = currentLine.length === 0 ? word : currentLine + " " + word;
-    if (textWidth(testLine) < maxWidth) {
+    if (textWidth(testLine) < maxWidth || currentLine.length === 0) {
       currentLine = testLine;
     } else {
       lines.push(currentLine);
@@ -131,15 +199,18 @@ function wrapLine(txt, maxWidth) {
   return lines;
 }
 
-  function windowResized() {
-    resizeCanvas(windowWidth, windowHeight);
-  }
+function windowResized() {
+  let ratio = maxScroll() > 0 ? scrollY / maxScroll() : 0;
+  resizeCanvas(windowWidth, windowHeight);
+  layout(ratio);
+}
 
-  function mousePressed() {
-    fullscreen(!fullscreen());
-  }
+function mousePressed() {
+  // Touch devices use taps for scrolling; fullscreen only on desktop
+  if (touches.length) return;
+  fullscreen(!fullscreen());
+}
 
-  
 class LetterParticle {
   constructor(letter, x, y) {
     this.letter = letter;
@@ -150,9 +221,11 @@ class LetterParticle {
   }
 
   update() {
+    // On a phone the letters only move away while a finger touches the screen
+    let active = !(touchMode && touchLastY === null);
     let mouse = createVector(mouseX, mouseY + scrollY);
     let d = p5.Vector.dist(mouse, this.pos);
-    if (d < 100) {
+    if (active && d < 100) {
       let flee = p5.Vector.sub(this.pos, mouse);
       flee.normalize();
       let strength = map(d, 0, 100, 5, 0);
